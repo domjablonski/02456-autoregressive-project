@@ -1,18 +1,3 @@
-"""The family predictor that classifier guidance steers with.
-
-    uv run python src/protgen/models/classifier.py            # the guidance predictor
-    uv run python src/protgen/models/classifier.py --judge    # the independent judge
-
-Guidance needs p(family | prefix) at every step of generation, so this is trained on *partial*
-sequences - the "noisy" predictor of the project plan. A GRU is causal, so one pass over a whole
-sequence already gives the hidden state after every prefix of it: position j reads tokens 0..j and
-nothing later. Training therefore scores every prefix of every protein at once, rather than
-cutting each sequence at one random length and throwing the rest away.
-
---judge trains the same architecture on complete sequences only, with a different seed. That one
-never guides anything; it is what labels the generated sets afterwards, so the number reported is
-not the guidance predictor grading its own work.
-"""
 import argparse
 from pathlib import Path
 
@@ -25,7 +10,7 @@ from torch.utils.data import DataLoader
 
 from protgen.data import FAMILIES, ProteinDataset
 
-matplotlib.use("Agg")           # a cluster node has no display
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -53,40 +38,28 @@ class Classifier(nn.Module):
         self.out = nn.Linear(hidden_dim, num_classes)
 
     def forward(self, x, hidden=None):
-        output, hidden = self.rnn(self.embedding(x), hidden)   # (B, T, hidden_dim)
-        return self.out(output), hidden                        # (B, T, num_classes)
+        output, hidden = self.rnn(self.embedding(x), hidden)
+        return self.out(output), hidden
 
     def step(self, tokens, hidden):
-        """One token on from `hidden`: log p(family | prefix + token) and the new state.
-
-        `tokens` is (B, 1), so the 23 candidate next tokens of one generation step go through as
-        one batch instead of 23 forward passes over the whole prefix.
-        """
         logits, hidden = self(tokens, hidden)
         return F.log_softmax(logits[:, -1], dim=-1), hidden
 
 
 def prefix_mask(lengths, max_length):
-    """(B, T) true where position j is a prefix worth scoring: tokens 0..j are all real.
-
-    Position j reads x[0..j]. x is <BOS>, the residues, <EOS>, then padding, so the last position
-    whose prefix carries no padding is length + 1, the <EOS>.
-    """
     positions = torch.arange(max_length, device=lengths.device)
     return positions.unsqueeze(0) <= (lengths + 1).unsqueeze(1)
 
 
 def batch_loss(model, x, y, lengths):
-    """Summed cross-entropy over every prefix in the batch, and how many there were."""
-    logits, _ = model(x)                                    # (B, T, num_classes)
-    mask = prefix_mask(lengths, x.shape[1])                 # (B, T)
-    targets = y.unsqueeze(1).expand(-1, x.shape[1])         # the family is the same at every j
+    logits, _ = model(x)
+    mask = prefix_mask(lengths, x.shape[1])
+    targets = y.unsqueeze(1).expand(-1, x.shape[1])
     loss = F.cross_entropy(logits.transpose(1, 2), targets, reduction="none")
     return (loss * mask).sum(), mask.sum()
 
 
 def full_sequence_loss(model, x, y, lengths):
-    """Cross-entropy at the <EOS> position only: the judge sees complete sequences."""
     logits, _ = model(x)
     last = logits[torch.arange(len(x), device=x.device), lengths + 1]
     return F.cross_entropy(last, y, reduction="sum"), torch.tensor(len(x), device=x.device)
@@ -136,12 +109,6 @@ def train(model, train_loader, val_loader, checkpoint_path, loss_fn):
 
 @torch.no_grad()
 def prefix_accuracy(model, data, batch_size=batch_size):
-    """Accuracy per prefix length: the plot that says where guidance can do anything.
-
-    Prefix length j + 1 means the model has read x[0..j]: <BOS> alone at length 1, <BOS> and the
-    first residue at length 2, and so on. A protein shorter than the prefix contributes nothing to
-    that row, so `n` falls away as the lengths run out.
-    """
     model.eval()
     loader = DataLoader(data, batch_size=batch_size)
     correct = torch.zeros(data.max_length, device=device)
@@ -150,7 +117,7 @@ def prefix_accuracy(model, data, batch_size=batch_size):
     for x, _, y, lengths in loader:
         x, y, lengths = x.to(device), y.to(device), lengths.to(device)
         logits, _ = model(x)
-        hit = logits.argmax(dim=-1) == y.unsqueeze(1)       # (B, T)
+        hit = logits.argmax(dim=-1) == y.unsqueeze(1)
         mask = prefix_mask(lengths, x.shape[1])
         correct += (hit & mask).sum(dim=0)
         counted += mask.sum(dim=0)

@@ -15,8 +15,8 @@ val_data = ProteinDataset(path_to_data=ROOT / "data" / "val.csv")
 
 k = 128
 PAD, BOS, EOS = 0, 1, 2
-vocab_size = train_data.vocab_size 
-embed_dim = 16 
+vocab_size = train_data.vocab_size
+embed_dim = 16
 hidden_dims = 512
 batch_size = 256
 epochs = 10
@@ -34,19 +34,19 @@ def build_model(vocab_size, k):
 )
 
 def make_windows(k, dataset):
-    tokens = dataset.tokens                                # (N, 129)
-    targets = dataset.tokens_shifted                       # (N, 129)
+    tokens = dataset.tokens
+    targets = dataset.tokens_shifted
 
     padding = torch.zeros(len(tokens), k - 1, dtype=torch.long)
-    padded = torch.cat([padding, tokens], dim=1)           # (N, k - 1 + 129)
+    padded = torch.cat([padding, tokens], dim=1)
 
-    windows = padded.unfold(dimension=1, size=k, step=1)   # (N, 129, k)
-    mask = targets != -1  
+    windows = padded.unfold(dimension=1, size=k, step=1)
+    mask = targets != -1
     return (windows[mask], targets[mask])
 
 def evaluate(model, loader):
     model.eval()
-    total = 0 
+    total = 0
     with torch.no_grad():
         for xb, yb in loader:
             xb, yb = xb.to(device), yb.to(device)
@@ -107,7 +107,6 @@ def main():
     train_loader = DataLoader(TensorDataset(X_train, y_train), batch_size=batch_size, shuffle=True)
     val_loader = DataLoader(TensorDataset(X_val, y_val), batch_size=batch_size)
 
-       
 
     model = build_model(train_data.vocab_size, k).to(device)
     checkpoint_path = ROOT / "results" / "checkpoints" / "mlp.pt"
@@ -124,9 +123,5 @@ def main():
     print(f"wrote {len(sequences)} sequences to {out_path}")
 
 
-
 if __name__ == "__main__":
     main()
-
-
-    

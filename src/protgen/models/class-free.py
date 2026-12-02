@@ -1,4 +1,3 @@
-
 from protgen.data import ProteinDataset
 from torch.utils.data import DataLoader
 from pathlib import Path
@@ -29,7 +28,6 @@ epochs = 20
 lr = 1e-3
 num_samples = 256
 
-# Probability of dropping the family condition during training
 label_dropout = 0.1
 
 
@@ -42,7 +40,6 @@ class RNN(nn.Module):
 
         self.embedding = nn.Embedding(vocab_size, embed_dim)
 
-        # Includes one extra embedding for the null family.
         self.family_embedding = nn.Embedding(
             num_families + 1, embed_dim
         )
@@ -55,13 +52,10 @@ class RNN(nn.Module):
         self.out = nn.Linear(hidden_dim, vocab_size)
 
     def forward(self, x, family, hidden=None):
-        # x: (B, T)
-        # family: (B,)
 
-        token_emb = self.embedding(x)              # (B, T, E)
-        family_emb = self.family_embedding(family) # (B, E)
+        token_emb = self.embedding(x)
+        family_emb = self.family_embedding(family)
 
-        # Add the family condition to every token embedding.
         conditioned_emb = token_emb + family_emb.unsqueeze(1)
 
         output, hidden = self.rnn(conditioned_emb, hidden)
@@ -90,7 +84,6 @@ def evaluate(model, loader):
             x_shifted = x_shifted.to(device)
             labels = labels.to(device)
 
-            # Validation always uses the true family condition.
             logits, _ = model(x, labels)
 
             loss, n = sequence_loss(logits, x_shifted)
@@ -113,8 +106,6 @@ def train(model, train_loader, val_loader, checkpoint_path):
             x_shifted = x_shifted.to(device)
             labels = labels.to(device)
 
-            # Classifier-free guidance training:
-            # randomly replace some labels with NULL_FAMILY.
             labels_cfg = labels.clone()
 
             drop_mask = (
@@ -166,16 +157,13 @@ def generate(
 ):
     model.eval()
 
-    # Get the ID of the requested family.
     family_id = dataset.fam_to_idx[family_name]
 
-    # Conditional and unconditional family labels.
     cond_family = torch.tensor([family_id], device=device)
     uncond_family = torch.tensor([NULL_FAMILY], device=device)
 
     tokens = [BOS]
 
-    # Keep separate hidden states for the two GRU passes.
     hidden_cond = None
     hidden_uncond = None
 
@@ -184,17 +172,14 @@ def generate(
             [[tokens[-1]]], dtype=torch.long, device=device
         )
 
-        # Conditional prediction.
         logits_cond, hidden_cond = model(
             x, cond_family, hidden_cond
         )
 
-        # Unconditional prediction.
         logits_uncond, hidden_uncond = model(
             x, uncond_family, hidden_uncond
         )
 
-        # CFG combination.
         logits = (
             logits_uncond
             + guidance_w * (logits_cond - logits_uncond)
@@ -202,7 +187,6 @@ def generate(
 
         next_logits = logits[0, -1].clone()
 
-        # Never generate padding or BOS as new tokens.
         next_logits[PAD] = float("-inf")
         next_logits[BOS] = float("-inf")
 
@@ -255,7 +239,6 @@ def main():
         )
     )
 
-    # Generate sequences for each family at several guidance scales.
     guidance_scales = [0.0, 1.0, 2.0, 3.0]
 
     results = []

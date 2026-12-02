@@ -33,13 +33,11 @@ class RNN(nn.Module):
         self.out = nn.Linear(hidden_dim, vocab_size)
 
     def forward(self, x, hidden=None):
-        output, hidden = self.rnn(self.embedding(x), hidden)    # (B, T, hidden_dim)
-        return self.out(output), hidden                         # (B, T, vocab_size)
+        output, hidden = self.rnn(self.embedding(x), hidden)
+        return self.out(output), hidden
 
 
 def sequence_loss(logits, targets):
-    # cross_entropy wants the classes in dim 1: (B, vocab_size, T). Returns the summed loss and the
-    # number of real targets, so padding never counts and the average is per predicted token.
     loss = F.cross_entropy(logits.transpose(1, 2), targets, ignore_index=IGNORE_INDEX, reduction="sum")
     return loss, (targets != IGNORE_INDEX).sum()
 
@@ -90,11 +88,10 @@ def train(model, train_loader, val_loader, checkpoint_path):
 
 @torch.no_grad()
 def generate(model, dataset, max_len=127):
-    # One token at a time: the hidden state carries everything generated so far.
     model.eval()
     tokens, hidden = [BOS], None
     for _ in range(max_len):
-        x = torch.tensor([[tokens[-1]]], device=device)       # (1, 1)
+        x = torch.tensor([[tokens[-1]]], device=device)
         logits, hidden = model(x, hidden)
         probs = F.softmax(logits[0, -1], dim=-1)
         next_token = torch.multinomial(probs, 1).item()
